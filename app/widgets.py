@@ -262,6 +262,11 @@ def light_stylesheet() -> str:
             border-color: #6AAAE0;
             background-color: #F5F9FE;
         }
+        QFrame#CookieWarningBox {
+            background-color: #FAF8F5;
+            border: 1px solid #E8E2DA;
+            border-radius: 9px;
+        }
 
         /* ── Card divider ── */
         QWidget#CardDivider {
@@ -273,6 +278,31 @@ def light_stylesheet() -> str:
             font-size: 12pt;
             font-weight: 700;
             color: #1C1A18;
+        }
+        QLabel#DialogTitle {
+            font-size: 16pt;
+            font-weight: 700;
+            color: #1C1A18;
+        }
+        QLabel#DialogSubtitle {
+            font-size: 10pt;
+            color: #8C867F;
+        }
+        QLabel#DialogBodyLabel {
+            font-size: 10pt;
+            color: #4A4540;
+        }
+        QLabel#ToolStatusLabel {
+            font-size: 9.5pt;
+            color: #5F5952;
+        }
+        QLabel#DialogIconFallback {
+            background-color: #EBF1FC;
+            border: 1px solid #C0D3EF;
+            border-radius: 12px;
+            color: #2F6DC4;
+            font-size: 24pt;
+            font-weight: 700;
         }
         QLabel#AppHintLabel {
             font-size: 9.5pt;
@@ -296,6 +326,11 @@ def light_stylesheet() -> str:
         QLabel#MetaLabel {
             font-size: 9pt;
             color: #9A948D;
+        }
+        QLabel#StatusIcon {
+            font-size: 10pt;
+            font-weight: 700;
+            color: #96908A;
         }
         QLabel#StatusLabel {
             font-size: 9pt;
@@ -671,6 +706,26 @@ def light_stylesheet() -> str:
             color: #C0BAB3;
             border-color: #ECEAE6;
             background-color: #F5F2EE;
+        }
+        QPushButton#FieldHelpButton {
+            min-width: 24px;
+            max-width: 24px;
+            min-height: 24px;
+            max-height: 24px;
+            padding: 0;
+            border-radius: 12px;
+            background-color: #F8F5F1;
+            border: 1px solid #E2DDD7;
+            color: #7A736C;
+            font-weight: 600;
+        }
+        QPushButton#FieldHelpButton:hover:enabled {
+            background-color: #EBF1FC;
+            border-color: #C0D3EF;
+            color: #2F6DC4;
+        }
+        QPushButton#FieldHelpButton:pressed:enabled {
+            background-color: #D8E6F8;
         }
 
         /* ── Log drawer separator ── */
