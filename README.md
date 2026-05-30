@@ -5,6 +5,10 @@
 由 yt-dlp 与 ffmpeg 驱动，用 PySide6 构建 — 不做网页套壳，就是一个干净的 Windows 桌面应用。
 
 <p align="center">
+  <img src="assets/demo.gif" alt="NovaDrop Demo">
+</p>
+
+<p align="center">
   <em>截图位置 — 建议放置主界面截图（860×640 或更大），下载中状态、Toast 完成提示可并排展示</em>
 </p>
 
