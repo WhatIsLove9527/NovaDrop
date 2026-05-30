@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.bin_finder import find_aria2
-from app.dialogs import GITHUB_URL, AboutDialog, CookieHelpDialog
+from app.dialogs import GITHUB_URL, AboutDialog, CookieHelpDialog, SettingsDialog, WelcomeDialog
 from app.downloader import (
     DownloadWorker,
     FormatOption,
@@ -52,6 +52,8 @@ class MainWindow(QMainWindow):
         self.active_download_directory: Path | None = None
         self._about_dialog: AboutDialog | None = None
         self._cookie_help_dialog: CookieHelpDialog | None = None
+        self._settings_dialog: SettingsDialog | None = None
+        self._welcome_dialog: WelcomeDialog | None = None
         self._status_reset_timer = QTimer(self)
         self._status_reset_timer.setSingleShot(True)
         self._status_reset_timer.timeout.connect(lambda: self._set_status("ready"))
@@ -65,20 +67,21 @@ class MainWindow(QMainWindow):
 
         self._build_menu_bar()
         self._build_ui()
+        self._apply_startup_defaults()
         self._set_busy(False)
 
         self._toast = Toast(self.centralWidget())
         self._toast.open_requested.connect(self.open_download_directory)
 
         QTimer.singleShot(0, self._check_environment_on_startup)
+        QTimer.singleShot(120, self._show_welcome_if_needed)
 
     # ── Layout assembly ────────────────────────────────────────────────────
 
     def _build_menu_bar(self) -> None:
         file_menu = self.menuBar().addMenu("文件(&F)")
         settings_action = QAction("设置...", self)
-        settings_action.setEnabled(False)
-        settings_action.setToolTip("即将推出")
+        settings_action.triggered.connect(self.show_settings_dialog)
         file_menu.addAction(settings_action)
         file_menu.addSeparator()
         exit_action = QAction("退出", self)
@@ -697,6 +700,21 @@ class MainWindow(QMainWindow):
 
         self._set_busy(False)
 
+    def _apply_startup_defaults(self) -> None:
+        playlist_mode_val = self.settings.value(
+            "default_playlist_mode", "single", type=str
+        )
+        self.playlist_mode.setCurrentIndex(1 if playlist_mode_val == "playlist" else 0)
+
+        media_type = self.settings.value("default_media_type", "video", type=str)
+        if media_type == "audio":
+            self.video_button.setObjectName("SecondaryButton")
+            self.audio_button.setObjectName("PrimaryButton")
+            for button in (self.video_button, self.audio_button):
+                button.style().unpolish(button)
+                button.style().polish(button)
+                button.update()
+
     # ── File / directory actions ───────────────────────────────────────────
 
     def show_about_dialog(self) -> None:
@@ -722,6 +740,47 @@ class MainWindow(QMainWindow):
             lambda *_: setattr(self, "_cookie_help_dialog", None)
         )
         self._cookie_help_dialog.show()
+
+    def show_settings_dialog(self) -> None:
+        if self._settings_dialog is not None:
+            self._settings_dialog.show()
+            self._settings_dialog.raise_()
+            self._settings_dialog.activateWindow()
+            return
+
+        self._settings_dialog = SettingsDialog(self.settings, self)
+        self._settings_dialog.settings_saved.connect(self._apply_settings_from_storage)
+        self._settings_dialog.finished.connect(
+            lambda *_: setattr(self, "_settings_dialog", None)
+        )
+        self._settings_dialog.show()
+
+    def _show_welcome_if_needed(self) -> None:
+        if self.settings.value("welcome_completed", False, type=bool):
+            return
+        self.show_welcome_dialog()
+
+    def show_welcome_dialog(self) -> None:
+        if self._welcome_dialog is not None:
+            self._welcome_dialog.show()
+            self._welcome_dialog.raise_()
+            self._welcome_dialog.activateWindow()
+            return
+
+        self._welcome_dialog = WelcomeDialog(self)
+        self._welcome_dialog.started.connect(self._complete_welcome)
+        self._welcome_dialog.cookie_help_requested.connect(self.show_cookie_help_dialog)
+        self._welcome_dialog.about_requested.connect(self.show_about_dialog)
+        self._welcome_dialog.destroyed.connect(self._welcome_dialog_destroyed)
+        self._welcome_dialog.show()
+
+    def _complete_welcome(self) -> None:
+        self.settings.setValue("welcome_completed", True)
+        self.settings.sync()
+
+    def _welcome_dialog_destroyed(self, *_ignored) -> None:
+        self._complete_welcome()
+        self._welcome_dialog = None
 
     def choose_directory(self) -> None:
         selected = QFileDialog.getExistingDirectory(
@@ -1011,6 +1070,20 @@ class MainWindow(QMainWindow):
             return Path(saved_directory).expanduser()
 
         return default_download_directory()
+
+    def _apply_settings_from_storage(self) -> None:
+        self.directory_input.setText(str(self._saved_download_directory()))
+
+        playlist_mode_val = self.settings.value(
+            "default_playlist_mode", "single", type=str
+        )
+        self.playlist_mode.setCurrentIndex(1 if playlist_mode_val == "playlist" else 0)
+
+        self.aria2_enabled_checkbox.setChecked(self._saved_aria2_enabled())
+        self.aria2_path_input.setText(self._saved_aria2_path())
+        self.cookies_input.setText(self._saved_cookies_path())
+        self._update_advanced_toggle_label()
+        self._set_status("ready", "设置已保存。", auto_reset=True)
 
     def _saved_cookies_path(self) -> str:
         return self.settings.value("cookies_path", "", type=str).strip()

@@ -327,6 +327,14 @@ def light_stylesheet() -> str:
             font-size: 9pt;
             color: #9A948D;
         }
+        QLabel#SettingsErrorLabel {
+            font-size: 9pt;
+            color: #B83838;
+        }
+        QLabel#SettingsWarningLabel {
+            font-size: 9pt;
+            color: #9B6A1A;
+        }
         QLabel#StatusIcon {
             font-size: 10pt;
             font-weight: 700;
@@ -370,6 +378,15 @@ def light_stylesheet() -> str:
             background-color: #F0EDE8;
             color: #B4AEA8;
             border-color: #E2DDD7;
+        }
+        QLineEdit#ReadOnlyPathInput {
+            background-color: #F2EFEB;
+            color: #4A4540;
+            border-color: #E2DDD7;
+        }
+        QLineEdit#ReadOnlyPathInput:focus {
+            border-color: #E2DDD7;
+            background-color: #F2EFEB;
         }
 
         /* ── ComboBox ── */
@@ -731,6 +748,78 @@ def light_stylesheet() -> str:
         /* ── Log drawer separator ── */
         QWidget#LogSeparator {
             background-color: #E8E4DE;
+        }
+
+        /* ── Dialogs (About, Cookie Help, Welcome) ── */
+        QLabel#DialogIconFallback {
+            background-color: #2F6DC4;
+            border-radius: 10px;
+            color: #FFFFFF;
+            font-size: 22pt;
+            font-weight: 700;
+        }
+        QLabel#DialogTitle {
+            font-size: 14pt;
+            font-weight: 700;
+            color: #1C1A18;
+        }
+        QLabel#DialogSubtitle {
+            font-size: 9.5pt;
+            color: #9B948D;
+        }
+        QLabel#DialogBodyLabel {
+            font-size: 10pt;
+            color: #3B3733;
+        }
+        QLabel#ToolStatusLabel {
+            font-size: 9.5pt;
+            color: #3B3733;
+        }
+        QFrame#CookieWarningBox {
+            background-color: #F5F2EE;
+            border: 1px solid #E8E4DE;
+            border-radius: 7px;
+        }
+
+        /* ── Settings Dialog ── */
+        QWidget#SettingsSectionBand {
+            background-color: #EDEAE5;
+        }
+        QLabel#SettingsSectionTitle {
+            font-size: 9pt;
+            font-weight: 600;
+            color: #5C5651;
+            background: transparent;
+        }
+        QLabel#SettingsDialogTitle {
+            font-size: 14pt;
+            font-weight: 700;
+            color: #1C1A18;
+        }
+        QLabel#SettingsDialogSubtitle {
+            font-size: 9.5pt;
+            color: #9B948D;
+        }
+        QLabel#SettingsHelperText {
+            font-size: 9pt;
+            color: #9B948D;
+        }
+        QLabel#SettingsErrorLabel {
+            font-size: 9pt;
+            color: #B83838;
+        }
+        QLabel#SettingsWarningLabel {
+            font-size: 9pt;
+            color: #C07830;
+        }
+        QLineEdit#ReadOnlyPathInput {
+            background-color: #F2EFEB;
+            color: #4A4540;
+            border-color: #E2DDD7;
+        }
+        QLineEdit#ReadOnlyPathInput:focus {
+            border-color: #E2DDD7;
+            background-color: #F2EFEB;
         }
 
         /* ── Toast ── */
