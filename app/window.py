@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QEasingCurve, QPropertyAnimation, QSettings, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtGui import QAction, QDesktopServices, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.bin_finder import find_aria2
+from app.dialogs import GITHUB_URL, AboutDialog, CookieHelpDialog
 from app.downloader import (
     DownloadWorker,
     FormatOption,
@@ -50,6 +50,11 @@ class MainWindow(QMainWindow):
         self.environment_ready = False
         self.settings = QSettings("yt-dlp-gui", "yt-dlp-gui")
         self.active_download_directory: Path | None = None
+        self._about_dialog: AboutDialog | None = None
+        self._cookie_help_dialog: CookieHelpDialog | None = None
+        self._status_reset_timer = QTimer(self)
+        self._status_reset_timer.setSingleShot(True)
+        self._status_reset_timer.timeout.connect(lambda: self._set_status("ready"))
         self.network_manager = QNetworkAccessManager(self)
         self.network_manager.finished.connect(self._cover_loaded)
 
@@ -58,6 +63,7 @@ class MainWindow(QMainWindow):
         self.resize(980, 760)
         self.setStyleSheet(light_stylesheet())
 
+        self._build_menu_bar()
         self._build_ui()
         self._set_busy(False)
 
@@ -67,6 +73,35 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._check_environment_on_startup)
 
     # ── Layout assembly ────────────────────────────────────────────────────
+
+    def _build_menu_bar(self) -> None:
+        file_menu = self.menuBar().addMenu("文件(&F)")
+        settings_action = QAction("设置...", self)
+        settings_action.setEnabled(False)
+        settings_action.setToolTip("即将推出")
+        file_menu.addAction(settings_action)
+        file_menu.addSeparator()
+        exit_action = QAction("退出", self)
+        exit_action.setShortcut("Ctrl+Q")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+
+        help_menu = self.menuBar().addMenu("帮助(&H)")
+        cookie_help_action = QAction("Cookie 使用说明", self)
+        cookie_help_action.triggered.connect(self.show_cookie_help_dialog)
+        help_menu.addAction(cookie_help_action)
+        help_menu.addSeparator()
+        github_action = QAction("查看 GitHub ↗", self)
+        if GITHUB_URL:
+            github_action.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
+        else:
+            github_action.setEnabled(False)
+            github_action.setToolTip("GitHub 仓库稍后开放")
+        help_menu.addAction(github_action)
+        help_menu.addSeparator()
+        about_action = QAction("关于 NovaDrop", self)
+        about_action.triggered.connect(self.show_about_dialog)
+        help_menu.addAction(about_action)
 
     def _build_ui(self) -> None:
         root = QWidget(self)
@@ -325,6 +360,12 @@ class MainWindow(QMainWindow):
         ck_lbl = self._field_label("Cookies")
         ck_lbl.setFixedWidth(70)
         cookies_row.addWidget(ck_lbl)
+        self.cookie_help_button = QPushButton("?")
+        self.cookie_help_button.setObjectName("FieldHelpButton")
+        self.cookie_help_button.setFixedSize(24, 24)
+        self.cookie_help_button.setToolTip("什么是 cookies？")
+        self.cookie_help_button.clicked.connect(self.show_cookie_help_dialog)
+        cookies_row.addWidget(self.cookie_help_button)
         self.cookies_input = QLineEdit(self._saved_cookies_path())
         self.cookies_input.setPlaceholderText("选择 cookies.txt 文件（可选）")
         self.cookies_input.textChanged.connect(self._update_advanced_toggle_label)
@@ -428,18 +469,26 @@ class MainWindow(QMainWindow):
         self._advanced_toggle.setText(label)
 
     def _build_status_bar(self) -> QWidget:
-        """Clean single-line status, always visible below scroll area."""
+        """Clean product status, always visible below scroll area."""
         w = QWidget()
         row = QHBoxLayout(w)
         row.setContentsMargins(2, 0, 2, 0)
-        row.setSpacing(0)
-        self.status_label = QLabel("准备就绪。")
+        row.setSpacing(7)
+
+        self.status_icon_label = QLabel("●")
+        self.status_icon_label.setObjectName("StatusIcon")
+        self.status_icon_label.setFixedWidth(16)
+        self.status_icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.status_label = QLabel("准备就绪")
         self.status_label.setObjectName("StatusLabel")
         self.status_label.setWordWrap(True)
         self.status_label.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
+        row.addWidget(self.status_icon_label)
         row.addWidget(self.status_label)
+        self._set_status("ready")
         return w
 
     def _build_log_section(self) -> QWidget:
@@ -532,6 +581,83 @@ class MainWindow(QMainWindow):
             self.log_output.setVisible(False)
             self.log_output.setMaximumHeight(200)
 
+    def _expand_log_section(self) -> None:
+        if not getattr(self, "_log_expanded", False):
+            self._toggle_log_section()
+
+    def _set_status(self, kind: str, text: str | None = None, *, auto_reset: bool = False) -> None:
+        if self._status_reset_timer.isActive():
+            self._status_reset_timer.stop()
+
+        presets = {
+            "ready": ("●", "准备就绪", "#96908A", "#7A746E"),
+            "active": ("●", text or "正在处理…", "#2F6DC4", "#2F6DC4"),
+            "info": ("●", text or "正在获取视频信息…", "#2F6DC4", "#2F6DC4"),
+            "parse": ("●", text or "正在解析清晰度…", "#2F6DC4", "#2F6DC4"),
+            "download": ("●", text or "正在下载…", "#2F6DC4", "#2F6DC4"),
+            "merge": ("●", text or "正在合并音视频…", "#2F6DC4", "#2F6DC4"),
+            "success": ("✓", text or "下载完成", "#238636", "#238636"),
+            "error": ("⚠", text or "下载失败：查看详细日志", "#B83838", "#B83838"),
+            "warning": ("⚠", text or "缺少 yt-dlp 或 ffmpeg", "#B56B00", "#8A5A00"),
+            "cancelled": ("○", text or "已取消", "#96908A", "#7A746E"),
+        }
+        icon, label, icon_color, text_color = presets.get(
+            kind,
+            ("●", text or "准备就绪", "#96908A", "#7A746E"),
+        )
+        self.status_icon_label.setText(icon)
+        self.status_label.setText(label)
+        self.status_icon_label.setStyleSheet(f"color: {icon_color};")
+        self.status_label.setStyleSheet(f"color: {text_color};")
+
+        if auto_reset:
+            self._status_reset_timer.start(4200)
+
+    def _handle_worker_status(self, message: str) -> None:
+        kind = self._status_kind_from_text(message)
+        self._set_status(kind, message)
+
+    def _append_log_and_update_status(self, text: str, is_error: bool = False) -> None:
+        self.log_output.append_log(text, is_error)
+        if self.task_kind == "download":
+            self._update_download_status_from_output(text)
+
+    def _update_download_status_from_output(self, text: str) -> None:
+        lowered = text.lower()
+        if "merging formats" in lowered:
+            self._set_status("merge")
+        elif "destination" in lowered:
+            self._set_status("download", "正在写入文件…")
+        elif "deleting original file" in lowered:
+            self._set_status("download", "正在清理临时文件…")
+        elif "read timed out" in lowered or "retry" in lowered or "retrying" in lowered:
+            self._set_status("download", "网络超时，yt-dlp 正在重试…")
+        elif "fragment" in lowered:
+            self._set_status("download", "正在下载分段…")
+
+    @staticmethod
+    def _status_kind_from_text(message: str) -> str:
+        lowered = message.lower()
+        if "获取视频信息" in message:
+            return "info"
+        if "解析清晰度" in message:
+            return "parse"
+        if "合并音视频" in message or "merging formats" in lowered:
+            return "merge"
+        if (
+            "下载" in message
+            or "重试" in message
+            or "写入" in message
+            or "清理" in message
+            or "分段" in message
+            or "aria2" in lowered
+            or "fragment" in lowered
+        ):
+            return "download"
+        if "取消" in message:
+            return "cancelled"
+        return "active"
+
     @staticmethod
     def _field_label(text: str) -> QLabel:
         label = QLabel(text)
@@ -550,13 +676,14 @@ class MainWindow(QMainWindow):
         if missing:
             tool_names = {"yt-dlp": "yt-dlp", "ffmpeg": "ffmpeg"}
             missing_display = "、".join(tool_names.get(m, m) for m in missing)
-            self.status_label.setText(
-                f"未检测到 {missing_display}，请放入 bin/ 目录或安装到系统 PATH"
+            self._set_status(
+                "warning",
+                f"未检测到 {missing_display}，请放入 bin/ 目录或安装到系统 PATH",
             )
             self._set_busy(False)
             return
 
-        self.status_label.setText("环境检查通过，准备下载。")
+        self._set_status("ready")
 
         # ── Auto-detect local aria2 ─────────────────────────────────────
         local_aria2 = find_aria2()
@@ -571,6 +698,30 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
 
     # ── File / directory actions ───────────────────────────────────────────
+
+    def show_about_dialog(self) -> None:
+        if self._about_dialog is not None:
+            self._about_dialog.show()
+            self._about_dialog.raise_()
+            self._about_dialog.activateWindow()
+            return
+
+        self._about_dialog = AboutDialog(self)
+        self._about_dialog.destroyed.connect(lambda *_: setattr(self, "_about_dialog", None))
+        self._about_dialog.show()
+
+    def show_cookie_help_dialog(self) -> None:
+        if self._cookie_help_dialog is not None:
+            self._cookie_help_dialog.show()
+            self._cookie_help_dialog.raise_()
+            self._cookie_help_dialog.activateWindow()
+            return
+
+        self._cookie_help_dialog = CookieHelpDialog(self)
+        self._cookie_help_dialog.destroyed.connect(
+            lambda *_: setattr(self, "_cookie_help_dialog", None)
+        )
+        self._cookie_help_dialog.show()
 
     def choose_directory(self) -> None:
         selected = QFileDialog.getExistingDirectory(
@@ -603,13 +754,13 @@ class MainWindow(QMainWindow):
         if selected:
             self.cookies_input.setText(selected)
             self.settings.setValue("cookies_path", selected)
-            self.status_label.setText("已启用 cookies 文件。")
+            self._set_status("ready", "已启用 cookies 文件。", auto_reset=True)
             self.log_output.append_log("已启用 cookies 文件。")
 
     def clear_cookies_file(self) -> None:
         self.cookies_input.clear()
         self.settings.remove("cookies_path")
-        self.status_label.setText("已清除 cookies 文件。")
+        self._set_status("ready", "已清除 cookies 文件。", auto_reset=True)
 
     def choose_aria2_file(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
@@ -621,12 +772,12 @@ class MainWindow(QMainWindow):
         if selected:
             self.aria2_path_input.setText(selected)
             self.settings.setValue("aria2_path", selected)
-            self.status_label.setText("aria2 路径已保存。")
+            self._set_status("ready", "aria2 路径已保存。", auto_reset=True)
 
     def clear_aria2_file(self) -> None:
         self.aria2_path_input.clear()
         self.settings.remove("aria2_path")
-        self.status_label.setText("已清除 aria2 路径。")
+        self._set_status("ready", "已清除 aria2 路径。", auto_reset=True)
 
     # ── Download actions ───────────────────────────────────────────────────
 
@@ -659,11 +810,12 @@ class MainWindow(QMainWindow):
         self.log_output.append_log("")
         self.log_output.append_log("开始获取视频信息。")
         self.worker = VideoInfoWorker(url, cookies_path)
-        self.worker.log_received.connect(self.log_output.append_log)
-        self.worker.status_changed.connect(self.status_label.setText)
+        self.worker.log_received.connect(self._append_log_and_update_status)
+        self.worker.status_changed.connect(self._handle_worker_status)
         self.worker.info_finished.connect(self._info_finished)
         self.worker.finished.connect(self._worker_thread_finished)
         self.task_kind = "info"
+        self._set_status("info")
         self._set_busy(True)
         self.worker.start()
 
@@ -691,11 +843,12 @@ class MainWindow(QMainWindow):
         self.log_output.append_log("")
         self.log_output.append_log("开始解析清晰度。")
         self.worker = FormatParseWorker(url, cookies_path)
-        self.worker.log_received.connect(self.log_output.append_log)
-        self.worker.status_changed.connect(self.status_label.setText)
+        self.worker.log_received.connect(self._append_log_and_update_status)
+        self.worker.status_changed.connect(self._handle_worker_status)
         self.worker.parse_finished.connect(self._parse_finished)
         self.worker.finished.connect(self._worker_thread_finished)
         self.task_kind = "parse"
+        self._set_status("parse")
         self._set_busy(True)
         self.worker.start()
 
@@ -725,7 +878,7 @@ class MainWindow(QMainWindow):
         self.active_download_directory = output_directory
         self.progress_bar.setValue(0)
         self._reset_transfer_metrics()
-        self.status_label.setText("准备下载...")
+        self._set_status("download", "正在下载…")
         self.log_output.append_log("")
         download_playlist = self.playlist_mode.currentIndex() == 1
         if download_playlist:
@@ -743,10 +896,10 @@ class MainWindow(QMainWindow):
             cookies_path,
             aria2_path,
         )
-        self.worker.log_received.connect(self.log_output.append_log)
+        self.worker.log_received.connect(self._append_log_and_update_status)
         self.worker.progress_changed.connect(self.progress_bar.setValue)
         self.worker.transfer_metrics_changed.connect(self._set_transfer_metrics)
-        self.worker.status_changed.connect(self.status_label.setText)
+        self.worker.status_changed.connect(self._handle_worker_status)
         self.worker.download_finished.connect(self._download_finished)
         self.worker.finished.connect(self._worker_thread_finished)
         self.task_kind = "download"
@@ -764,7 +917,7 @@ class MainWindow(QMainWindow):
         else:
             action = "下载"
         self.log_output.append_log(f"用户取消{action}。")
-        self.status_label.setText(f"正在取消{action}...")
+        self._set_status("cancelled", f"正在取消{action}…")
         self.cancel_button.setEnabled(False)
         self.worker.cancel()
 
@@ -774,19 +927,20 @@ class MainWindow(QMainWindow):
         if success:
             directory = self.active_download_directory or Path(self.directory_input.text()).expanduser()
             completion_message = f"下载完成，文件已保存到：{directory}"
-            self.status_label.setText(completion_message)
+            self._set_status("success", "下载完成", auto_reset=True)
             self.log_output.append_log(completion_message)
             self._toast.show_toast(f"下载完成  ·  {directory.name}")
+        elif cancelled:
+            self._set_status("cancelled", "已取消", auto_reset=True)
+            self.log_output.append_log(message, is_error=False)
         else:
-            self.status_label.setText(message)
-            self.log_output.append_log(message, is_error=not cancelled)
+            self._set_status("error", "下载失败：查看详细日志")
+            self.log_output.append_log(message, is_error=True)
+            self._expand_log_section()
 
         self._set_busy(False)
         self._reset_transfer_metrics()
         self.active_download_directory = None
-
-        if not success and not cancelled:
-            QMessageBox.critical(self, "下载失败", message)
 
     def _parse_finished(
         self,
@@ -799,12 +953,15 @@ class MainWindow(QMainWindow):
             for format_option in formats:
                 self.format_combo.addItem(format_option.label, format_option.format_id)
 
-        self.status_label.setText(message)
+        if success:
+            self._set_status("ready", message, auto_reset=True)
+        elif cancelled:
+            self._set_status("cancelled", "已取消", auto_reset=True)
+        else:
+            self._set_status("error", "解析失败：查看详细日志")
+            self._expand_log_section()
         self.log_output.append_log(message, is_error=not success and not cancelled)
         self._set_busy(False)
-
-        if not success and not cancelled:
-            QMessageBox.information(self, "清晰度解析", message)
 
     def _info_finished(
         self,
@@ -816,12 +973,15 @@ class MainWindow(QMainWindow):
         if success and info:
             self._show_video_info(info)
 
-        self.status_label.setText(message)
+        if success:
+            self._set_status("ready", message, auto_reset=True)
+        elif cancelled:
+            self._set_status("cancelled", "已取消", auto_reset=True)
+        else:
+            self._set_status("error", "获取视频信息失败：查看详细日志")
+            self._expand_log_section()
         self.log_output.append_log(message, is_error=not success and not cancelled)
         self._set_busy(False)
-
-        if not success and not cancelled:
-            QMessageBox.information(self, "视频信息", message)
 
     def _worker_thread_finished(self) -> None:
         finished_worker = self.sender()
@@ -835,13 +995,15 @@ class MainWindow(QMainWindow):
     # ── UI helpers ─────────────────────────────────────────────────────────
 
     def _show_validation_error(self, message: str) -> None:
-        self.status_label.setText(message)
+        kind = "warning" if "缺少" in message else "error"
+        self._set_status(kind, message)
         self.log_output.append_log(message, is_error=True)
-        QMessageBox.warning(self, "无法开始下载", message)
+        self._expand_log_section()
 
     def _show_directory_error(self, message: str) -> None:
-        self.status_label.setText(message)
-        QMessageBox.warning(self, "无法打开目录", message)
+        self._set_status("error", message)
+        self.log_output.append_log(message, is_error=True)
+        self._expand_log_section()
 
     def _saved_download_directory(self) -> Path:
         saved_directory = self.settings.value("download_directory", "", type=str).strip()
@@ -865,8 +1027,9 @@ class MainWindow(QMainWindow):
             return cookies_path
 
         message = "cookies 文件不存在，请重新选择。"
-        self.status_label.setText(message)
+        self._set_status("error", message)
         self.log_output.append_log(message, is_error=True)
+        self._expand_log_section()
         return None
 
     def _saved_aria2_path(self) -> str:
@@ -879,7 +1042,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("aria2_enabled", enabled)
         if not enabled:
             self.settings.setValue("aria2_enabled_disabled", True)
-        self.status_label.setText("aria2 已启用。" if enabled else "aria2 已关闭。")
+        self._set_status("ready", "aria2 已启用。" if enabled else "aria2 已关闭。", auto_reset=True)
 
     def _valid_aria2_path(self) -> Path | None:
         if not self.aria2_enabled_checkbox.isChecked():
@@ -893,8 +1056,9 @@ class MainWindow(QMainWindow):
             return aria2_path
 
         message = "aria2 可执行文件不存在，正在回退到 yt-dlp 下载器。"
-        self.status_label.setText(message)
+        self._set_status("warning", message)
         self.log_output.append_log(message, is_error=True)
+        self._expand_log_section()
         return None
 
     def _url_edited(self, *_ignored) -> None:
@@ -998,6 +1162,7 @@ class MainWindow(QMainWindow):
         self.directory_input.setEnabled(not busy)
         self.choose_directory_button.setEnabled(not busy)
         self.cookies_input.setEnabled(not busy)
+        self.cookie_help_button.setEnabled(not busy)
         self.choose_cookies_button.setEnabled(not busy)
         self.clear_cookies_button.setEnabled(not busy)
         self.aria2_enabled_checkbox.setEnabled(not busy)
