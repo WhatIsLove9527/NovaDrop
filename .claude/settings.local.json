@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe -m compileall main.py app/window.py app/widgets.py app/downloader.py app/utils.py)",
+      "Bash(echo \"Exit: $?\")",
+      "Bash(.venv/Scripts/python.exe -m compileall main.py app)",
+      "Bash(python .claude/skills/ui-ux-pro-max/scripts/search.py \"desktop download utility tool minimal calm\" --design-system -p \"yt-dlp GUI\" -f markdown)",
+      "Bash(python -m compileall main.py app/window.py app/widgets.py app/downloader.py app/utils.py)",
+      "Bash(python .claude/skills/ui-ux-pro-max/scripts/search.py \"desktop utility media downloader minimal calm productivity\" --design-system -p \"yt-dlp GUI\" -f markdown)",
+      "Bash(python -c ' *)",
+      "Bash(python *)"
+    ]
+  }
+}
